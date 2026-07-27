@@ -1,23 +1,79 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { collection, getDocs, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { db } from './firebase'; // Adjust path if your firebase.js is located elsewhere
 
-// Replace this with your actual OMDB API key
 const API_KEY = 'b2a11dec';
 
 export default function MovieSearch() {
-  // 1. State Management
+  // Search & UI state
   const [searchTerm, setSearchTerm] = useState('');
   const [movies, setMovies] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // 2. Fetch Handler
+  // Favorites state: stores an array of favorited movie objects from Firestore
+  const [favorites, setFavorites] = useState([]);
+
+  // 1. Fetch initial favorites from Firestore on component mount
+  useEffect(() => {
+    const fetchFavorites = async () => {
+      try {
+        // Query the "favorites" collection
+        const querySnapshot = await getDocs(collection(db, 'favorites'));
+        const favs = [];
+        querySnapshot.forEach((docSnap) => {
+          favs.push(docSnap.data());
+        });
+        setFavorites(favs);
+      } catch (err) {
+        console.error('Error fetching favorites from Firestore:', err);
+      }
+    };
+
+    fetchFavorites();
+  }, []);
+
+  // 2. Helper to check if a specific movie is in the favorites list
+  const isFavorited = (imdbID) => {
+    return favorites.some((fav) => fav.imdbID === imdbID);
+  };
+
+  // 3. Toggle favorite status in both Firestore and local state
+  const toggleFavorite = async (movie) => {
+    const favoriteDocRef = doc(db, 'favorites', movie.imdbID);
+
+    try {
+      if (isFavorited(movie.imdbID)) {
+        // Remove from Firestore using imdbID as the document ID
+        await deleteDoc(favoriteDocRef);
+
+        // Update local state to remove the movie
+        setFavorites((prev) => prev.filter((fav) => fav.imdbID !== movie.imdbID));
+      } else {
+        // Prepare movie data payload
+        const movieData = {
+          imdbID: movie.imdbID,
+          Title: movie.Title,
+          Year: movie.Year,
+          Poster: movie.Poster,
+        };
+
+        // Save/overwrite document in Firestore under "favorites" collection
+        await setDoc(favoriteDocRef, movieData);
+
+        // Update local state to add the movie
+        setFavorites((prev) => [...prev, movieData]);
+      }
+    } catch (err) {
+      console.error('Error updating favorite in Firestore:', err);
+    }
+  };
+
+  // 4. OMDB Search Handler
   const handleSearch = async (e) => {
     e.preventDefault();
-
-    // Avoid searching if input is empty or just whitespace
     if (!searchTerm.trim()) return;
 
-    // Reset state prior to new search
     setIsLoading(true);
     setError('');
     setMovies([]);
@@ -33,7 +89,6 @@ export default function MovieSearch() {
 
       const data = await response.json();
 
-      // OMDB returns { Response: "True", Search: [...] } or { Response: "False", Error: "..." }
       if (data.Response === 'True') {
         setMovies(data.Search);
       } else {
@@ -71,30 +126,48 @@ export default function MovieSearch() {
       {/* Results Grid */}
       {!isLoading && !error && movies.length > 0 && (
         <div style={styles.grid}>
-          {movies.map((movie) => (
-            <div key={movie.imdbID} style={styles.card}>
-              <img
-                src={
-                  movie.Poster !== 'N/A'
-                    ? movie.Poster
-                    : 'https://via.placeholder.com/300x450?text=No+Poster'
-                }
-                alt={movie.Title}
-                style={styles.poster}
-              />
-              <div style={styles.cardContent}>
-                <h3 style={styles.title}>{movie.Title}</h3>
-                <p style={styles.year}>{movie.Year}</p>
+          {movies.map((movie) => {
+            const favorited = isFavorited(movie.imdbID);
+
+            return (
+              <div key={movie.imdbID} style={styles.card}>
+                <div style={styles.posterWrapper}>
+                  <img
+                    src={
+                      movie.Poster !== 'N/A'
+                        ? movie.Poster
+                        : 'https://via.placeholder.com/300x450?text=No+Poster'
+                    }
+                    alt={movie.Title}
+                    style={styles.poster}
+                  />
+                  {/* Heart / Favorite Toggle Button */}
+                  <button
+                    onClick={() => toggleFavorite(movie)}
+                    style={{
+                      ...styles.favButton,
+                      color: favorited ? '#e63946' : '#ccc',
+                    }}
+                    title={favorited ? 'Remove from favorites' : 'Add to favorites'}
+                  >
+                    {favorited ? '♥' : '♡'}
+                  </button>
+                </div>
+
+                <div style={styles.cardContent}>
+                  <h3 style={styles.title}>{movie.Title}</h3>
+                  <p style={styles.year}>{movie.Year}</p>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
   );
 }
 
-// 3. Simple inline styles for clean, responsive layout out-of-the-box
+// Styles
 const styles = {
   container: {
     maxWidth: '1000px',
@@ -148,10 +221,32 @@ const styles = {
     display: 'flex',
     flexDirection: 'column',
   },
-  poster: {
+  posterWrapper: {
+    position: 'relative',
     width: '100%',
     height: '300px',
+  },
+  poster: {
+    width: '100%',
+    height: '100%',
     objectFit: 'cover',
+  },
+  favButton: {
+    position: 'absolute',
+    top: '10px',
+    right: '10px',
+    backgroundColor: 'rgba(255, 255, 255, 0.85)',
+    border: 'none',
+    borderRadius: '50%',
+    width: '36px',
+    height: '36px',
+    fontSize: '20px',
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxShadow: '0 2px 5px rgba(0,0,0,0.2)',
+    transition: 'transform 0.1s ease',
   },
   cardContent: {
     padding: '12px',
