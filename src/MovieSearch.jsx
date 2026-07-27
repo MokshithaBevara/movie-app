@@ -6,7 +6,7 @@ const API_KEY = 'b2a11dec';
 
 export default function MovieSearch() {
   // Search & UI state
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState('Batman');
   const [movies, setMovies] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
@@ -18,7 +18,6 @@ export default function MovieSearch() {
   useEffect(() => {
     const fetchFavorites = async () => {
       try {
-        // Query the "favorites" collection
         const querySnapshot = await getDocs(collection(db, 'favorites'));
         const favs = [];
         querySnapshot.forEach((docSnap) => {
@@ -44,24 +43,16 @@ export default function MovieSearch() {
 
     try {
       if (isFavorited(movie.imdbID)) {
-        // Remove from Firestore using imdbID as the document ID
         await deleteDoc(favoriteDocRef);
-
-        // Update local state to remove the movie
         setFavorites((prev) => prev.filter((fav) => fav.imdbID !== movie.imdbID));
       } else {
-        // Prepare movie data payload
         const movieData = {
           imdbID: movie.imdbID,
           Title: movie.Title,
           Year: movie.Year,
           Poster: movie.Poster,
         };
-
-        // Save/overwrite document in Firestore under "favorites" collection
         await setDoc(favoriteDocRef, movieData);
-
-        // Update local state to add the movie
         setFavorites((prev) => [...prev, movieData]);
       }
     } catch (err) {
@@ -69,10 +60,9 @@ export default function MovieSearch() {
     }
   };
 
-  // 4. OMDB Search Handler
-  const handleSearch = async (e) => {
-    e.preventDefault();
-    if (!searchTerm.trim()) return;
+  // 4. Core fetch logic, extracted so it can run on load AND on manual search
+  const fetchMovies = async (query) => {
+    if (!query.trim()) return;
 
     setIsLoading(true);
     setError('');
@@ -80,7 +70,7 @@ export default function MovieSearch() {
 
     try {
       const response = await fetch(
-        `https://www.omdbapi.com/?apikey=${API_KEY}&s=${encodeURIComponent(searchTerm.trim())}`
+        `https://www.omdbapi.com/?apikey=${API_KEY}&s=${encodeURIComponent(query.trim())}`
       );
 
       if (!response.ok) {
@@ -99,6 +89,18 @@ export default function MovieSearch() {
     } finally {
       setIsLoading(false);
     }
+  };
+
+  // 5. Run a default search once when the page first loads
+  useEffect(() => {
+    fetchMovies(searchTerm);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 6. Form submit handler for user-triggered searches
+  const handleSearch = (e) => {
+    e.preventDefault();
+    fetchMovies(searchTerm);
   };
 
   return (
